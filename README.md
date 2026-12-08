@@ -4,7 +4,7 @@
 
 ![CI](https://github.com/SharvariShalgar20/diffscribe/actions/workflows/ci.yml/badge.svg)
 
-Writes your pull request title and description for you. On `git push`, a local CLI extracts the diff, a Spring AI backend generates the PR text with a **local** Ollama model, and the result is written onto your open GitHub PR. No diffs are pasted into a chatbot, and no code leaves your machine except the PR text sent to GitHub.
+Writes your pull request title and description for you. On `git push`, a local CLI extracts the diff, a Spring Boot backend generates the PR text with a model of your choice (a free cloud model such as Google Gemini, or a fully local Ollama model), and the result is written onto your open GitHub PR. No diffs are pasted into a chatbot. With a cloud model the diff is sent to that provider; with Ollama nothing leaves your machine except the PR text sent to GitHub.
 
 **New here?** Follow the [step-by-step quickstart](docs/QUICKSTART.md). To remove diffscribe, see [UNINSTALL](docs/UNINSTALL.md).
 
@@ -22,7 +22,7 @@ cli/   Extracts and filters the diff, detects owner/repo/branch from git,
    |    HTTP POST /api/pr/update { repoOwner, repoName, branch, diffChunks }
    v
 pr-agent-backend/   Spring Boot + Spring AI.
-                    1. checks Ollama is reachable (fails in about 3 seconds if not)
+                    1. checks the model is reachable (Ollama: fails in about 3 seconds)
                     2. finds the open PR for the branch
                     3. asks the model for five labeled lines (map-reduce for big diffs)
                     4. builds the title and the three headings in code
@@ -62,7 +62,7 @@ CLI packages (`com.pragent.cli`): `git`, `diff`, `http`, `config`.
 
 - Java 17 or newer
 - Git, and Git Bash on Windows (the installer and hook are POSIX shell scripts)
-- [Ollama](https://ollama.com) with a model pulled
+- A model: a free API key (Gemini, Groq or OpenRouter), **or** [Ollama](https://ollama.com) with a model pulled
 - A GitHub personal access token (see below)
 - Maven only if you build from source (the backend ships `mvnw`)
 
@@ -72,12 +72,12 @@ CLI packages (`com.pragent.cli`): `git`, `diff`, `http`, `config`.
 
 1. Download `pr-agent-cli.jar`, `pr-agent-backend.jar` and `install.sh` from the latest [Release](../../releases).
 2. In Git Bash: `./install.sh pr-agent-cli.jar`
-3. Set up the token (next section), start Ollama, then start the backend: `java -jar pr-agent-backend.jar`
+3. Set up the model and the token (next two sections), then start the backend: `java -jar pr-agent-backend.jar`
 4. Continue at step 5 below.
 
 ### Option B: build from source
 
-1. **Ollama:** install it, then `ollama pull qwen2.5-coder:1.5b`. Bigger models give better type decisions: set `OLLAMA_MODEL` (for example `qwen2.5-coder:3b`).
+1. **Model:** pick one in "Choose a model" below.
 2. **GitHub token:** follow "GitHub token setup" below.
 3. **Backend:** `cd pr-agent-backend && ./mvnw spring-boot:run` (Windows: `.\mvnw spring-boot:run`). Check it with `curl http://localhost:8080/api/health` and `curl http://localhost:8080/api/test-llm` (the second one exercises Ollama).
 4. **CLI:** `cd cli && mvn clean package`, then in Git Bash `./install.sh`.
@@ -85,6 +85,36 @@ CLI packages (`com.pragent.cli`): `git`, `diff`, `http`, `config`.
 6. **Use it:** open a PR for your branch on GitHub, then `git push`. The PR title, description and label update automatically.
 
 Each user runs their own backend and uses their **own** token. Nobody needs anyone else's credentials.
+
+## Choose a model
+
+diffscribe works with any OpenAI-compatible API, plus local Ollama. Pick one:
+
+| `LLM_PROVIDER` | Cost | Get a key | Default model |
+|---|---|---|---|
+| `gemini` (recommended) | Free tier | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-2.5-flash` |
+| `groq` | Free tier | [console.groq.com/keys](https://console.groq.com/keys) | `llama-3.3-70b-versatile` |
+| `openrouter` | Free models (names end in `:free`) | [openrouter.ai/keys](https://openrouter.ai/keys) | `meta-llama/llama-3.3-70b-instruct:free` |
+| `custom` | any | your provider | set `LLM_BASE_URL` and `LLM_MODEL` |
+| `ollama` (default) | Free, runs on your machine | none | `qwen2.5-coder:1.5b` |
+
+Free-tier limits and free model names change. Check your provider's page, and set `LLM_MODEL` if a default is rejected.
+
+**Windows (PowerShell), persistent:**
+```powershell
+[Environment]::SetEnvironmentVariable("LLM_PROVIDER", "gemini", "User")
+[Environment]::SetEnvironmentVariable("LLM_API_KEY", "your_key_here", "User")
+```
+**macOS / Linux:** add to `~/.zshrc` or `~/.bashrc`:
+```bash
+export LLM_PROVIDER="gemini"
+export LLM_API_KEY="your_key_here"
+```
+Open a **new** terminal afterwards. Never put the key in `application.yaml` or any committed file. The backend refuses to start if a cloud provider has no key, and says which variable is missing.
+
+**Check:** with the backend running, `curl http://localhost:8080/api/test-llm` returns a short answer from the model.
+
+**Fallback (optional):** set `LLM_FALLBACK_PROVIDER=ollama` and the backend uses local Ollama when the main model is rate limited or unreachable. A rejected API key is never hidden by the fallback, so you will see it.
 
 ## GitHub token setup
 
@@ -132,8 +162,13 @@ The backend refuses to start if the token is missing or blank, and says so.
 
 | Setting | Env var | Default |
 |---|---|---|
+| Model provider | `LLM_PROVIDER` | `ollama` |
+| API key | `LLM_API_KEY` | none (required for cloud providers) |
+| Base URL | `LLM_BASE_URL` | the provider's preset |
+| Model | `LLM_MODEL` (or `OLLAMA_MODEL` for Ollama) | the provider's preset |
 | Ollama URL | `OLLAMA_BASE_URL` | `http://localhost:11434` |
-| Model | `OLLAMA_MODEL` | `qwen2.5-coder:1.5b` |
+| Fallback provider | `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_API_KEY`, `LLM_FALLBACK_MODEL` | off |
+| Retries | `LLM_RETRY_MAX_ATTEMPTS`, `LLM_RETRY_MAX_WAIT_SECONDS` | `3`, `20` |
 | GitHub token | `GITHUB_TOKEN` | none (required) |
 | Type labels | (property `pragent.labels.enabled`) | `true` |
 
@@ -203,6 +238,8 @@ Notes:
 | Where | Message / status | Meaning |
 |---|---|---|
 | Backend `503` | Ollama is not reachable | Ollama isn't running or the URL is wrong. Fails in about 3 seconds |
+| Backend `502` | The model API rejected the API key | `LLM_API_KEY` is wrong, expired, or not allowed to use this model |
+| Backend `429` | The model API rate limit was reached | Free tier limit. Wait, set a fallback, or use a different model |
 | Backend `404` | No open PR found / GitHub returned 404 | Create the PR first; check owner/repo and token scope |
 | Backend `422` | GitHub could not create the PR | (`/create` only) branch not pushed, nothing to compare, or a PR already exists |
 | Backend `429` | GitHub API rate limit reached | Wait as the message says |
@@ -247,7 +284,7 @@ docker compose -f docker-compose.yml -f docker-compose.ollama.yml up --build -d
 docker compose -f docker-compose.yml -f docker-compose.ollama.yml exec ollama ollama pull qwen2.5-coder:1.5b
 ```
 
-`GITHUB_TOKEN` must be set in the shell that runs `docker compose`. It is passed in at runtime and is never baked into the image. The port is bound to `127.0.0.1` on purpose: the backend holds your GitHub token and must not be reachable from other machines. Stop with `docker compose down` (add `-v` to also remove the model volume).
+Put GITHUB_TOKEN, LLM_PROVIDER and LLM_API_KEY in a .env file next to docker-compose.yml (copy .env.example; .env is git-ignored), or set them in the shell that runs docker compose. It is passed in at runtime and is never baked into the image. The port is bound to `127.0.0.1` on purpose: the backend holds your GitHub token and must not be reachable from other machines. Stop with `docker compose down` (add `-v` to also remove the model volume).
 
 
 ## Tests and CI
@@ -268,6 +305,13 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
+## Privacy
+
+- **Ollama (local):** the diff goes only to the diffscribe backend and your local Ollama. Only the generated PR title and description go to GitHub.
+- **Cloud model (Gemini, Groq, OpenRouter, ...):** the filtered diff is sent to that provider over HTTPS. Free tiers may use prompts to improve their products, so read your provider's terms. Do not use a free cloud model on code you are not allowed to share.
+- diffscribe never writes your API keys or GitHub token to logs or PR text.
+- Prefer full privacy? Set `LLM_PROVIDER=ollama`.
+
 ## Known limitations
 
 - **Type accuracy on judgement calls depends on the model.** With `qwen2.5-coder:1.5b` the model often labels new code `fix`. The file-path rules cover docs, tests and build files, but not feat vs fix vs refactor. A larger model needs no code change: set `OLLAMA_MODEL`.
@@ -276,6 +320,7 @@ git push origin v0.1.0
 - **Only updates an open PR** from the hook. Use `--create-pr` after a branch's first push.
 - **Local-first.** Each user runs their own backend and Ollama. There is no hosted version.
 - **The newest features** (labels, `--create-pr`, the release workflow) have had the least real-world use. If one misbehaves, the backend log and the CLI message say what failed.
+- **Free cloud tiers are rate limited.** The backend retries and can fall back to Ollama, but a heavily used key can still run out for the day.
 
 ## Lessons learned
 
