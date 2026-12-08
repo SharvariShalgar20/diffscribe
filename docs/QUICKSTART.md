@@ -10,7 +10,7 @@ From nothing to an automatically written PR description in about 15 minutes. Eac
 
 
 
-On every `git push`, the title, description and a `type:` label of your open GitHub PR are written for you by a model running on **your own machine**.
+On every `git push`, the title, description and a `type:` label of your open GitHub PR are written for you by a model you choose: a free cloud model, or one running on your own machine.
 
 
 
@@ -25,33 +25,20 @@ On every `git push`, the title, description and a `type:` label of your open Git
 | Java 17 or newer | `java -version` |
 | Git (and **Git Bash** on Windows) | `git --version` |
 | A GitHub account and a repo with an open PR (or one you're about to open) | |
-| About 1 GB of free disk for the smallest model | |
+| About 1 GB of free disk (only if you choose a local Ollama model) | |
 
 
 
-## 1. Install Ollama and a model
+## 1. Choose a model
 
+**Easiest (free, no download): Google Gemini.** Get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). You'll set it in step 2 as `LLM_API_KEY`, with `LLM_PROVIDER=gemini`. Groq and OpenRouter work the same way (see the README's "Choose a model").
 
-
-Install [Ollama](https://ollama.com), then:
-
-
-
+**Or fully local: Ollama.** Install [Ollama](https://ollama.com), then:
 ```bash
-
 ollama pull qwen2.5-coder:1.5b
-
 ollama list
-
 ```
-
-
-
-**Check:** `ollama list` shows `qwen2.5-coder:1.5b`.
-
-
-
-The 1.5b model is the smallest that works. It is weaker at deciding between feat, fix and refactor. If you have the disk space, `qwen2.5-coder:3b` or `7b` are better (set `OLLAMA_MODEL` before starting the backend).
+**Check:** `ollama list` shows `qwen2.5-coder:1.5b`. The 1.5b model is weak at feat vs fix vs refactor; `qwen2.5-coder:3b` or `7b` are better if you have the disk space (set `OLLAMA_MODEL`).
 
 
 
@@ -80,6 +67,8 @@ macOS / Linux: add `export GITHUB\_TOKEN="ghp\_your\_token\_here"` to `\~/.zshrc
 
 
 Now **close every terminal and open a new one** (and restart your IDE if you start things from it). Each terminal keeps its own copy of the environment.
+
+Using a cloud model? Set LLM_PROVIDER and LLM_API_KEY the same way (PowerShell: [Environment]::SetEnvironmentVariable("LLM_API_KEY", "your_key", "User")), then open a new terminal.
 
 
 
@@ -121,7 +110,7 @@ On Windows use `.\mvnw` in PowerShell for the backend.
 
 
 
-Keep Ollama running, then, in the terminal where `GITHUB\_TOKEN` is set:
+If you chose Ollama, keep it running. Then, in the terminal where your variables are set:
 
 
 
@@ -151,7 +140,7 @@ If the backend stops at startup saying `GITHUB\_TOKEN is not set`, the terminal 
 
 
 
-\## 5. Install the git hook
+## 5. Install the git hook
 
 
 
@@ -264,6 +253,9 @@ Before you push, have **Ollama and the backend running**. If either is off, the 
 | `UnsupportedClassVersionError` | The Java the hook found is older than 17. Install Java 17+, then run `install.sh` again so it records the right one |
 | `422 ... could not create the PR` | The branch isn't pushed, has no new commits against the base, or already has a PR |
 | The description looks odd or the type is wrong | The small model got it wrong. Edit the PR by hand, or try a larger model |
+| `502 ... rejected the API key` | `LLM_API_KEY` is wrong or expired. Check it, then restart the backend in a new terminal |
+| `429 ... rate limit was reached` | Free tier limit. Wait a minute, or set `LLM_FALLBACK_PROVIDER=ollama` |
+| Backend stops saying `LLM_API_KEY is not set` | The terminal can't see the variable. Set it, open a new terminal, start the backend again |
 
 
 
