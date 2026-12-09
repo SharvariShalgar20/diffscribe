@@ -3,7 +3,6 @@ package com.pragent.backend.controller;
 import com.pragent.backend.dto.GenerateRequest;
 import com.pragent.backend.dto.PrDescription;
 import com.pragent.backend.service.PrDescriptionService;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;

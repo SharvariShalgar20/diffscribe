@@ -71,7 +71,7 @@ public class Main implements Runnable {
             if (dryRun) {
                 printChunks(chunks);
             } else {
-                callBackend(git, chunks, effectiveBackendUrl, effectiveBase);;
+                callBackend(git, chunks, effectiveBackendUrl, effectiveBase);
             }
         } catch (Exception e) {
             System.err.println("Error: " + e.getMessage());

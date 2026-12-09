@@ -5,6 +5,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Thin wrapper around shelling out to the system `git` binary.
@@ -42,28 +48,77 @@ public class GitClient {
         return new GitClient(Path.of(topLevel));
     }
 
+    private static final Duration GIT_TIMEOUT = Duration.ofSeconds(30);
+
     public String run(List<String> args) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add("git");
+        // Print non-ASCII file names as they are. By default git quotes them as octal
+        // escapes ("caf\303\251.txt"), which then match nothing when used as a pathspec.
+        command.add("-c");
+        command.add("core.quotepath=false");
         command.addAll(args);
+        return execute(command, repoDir, GIT_TIMEOUT);
+    }
 
+    /**
+     * Runs a command and returns its stdout as UTF-8. Both streams are drained at the
+     * same time, so a chatty stderr can no longer block us, and the timeout really applies.
+     */
+    static String execute(List<String> command, Path dir, Duration timeout)
+            throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(command);
-        pb.directory(repoDir.toFile());
+        pb.directory(dir.toFile());
         Process process = pb.start();
+        process.getOutputStream().close(); // git never needs input; don't leave stdin open
 
-        String stdout = new String(process.getInputStream().readAllBytes());
-        String stderr = new String(process.getErrorStream().readAllBytes());
+        CompletableFuture<String> stdout = readAsync(process.getInputStream());
+        CompletableFuture<String> stderr = readAsync(process.getErrorStream());
 
-        boolean finished = process.waitFor(30, TimeUnit.SECONDS);
+        boolean finished;
+        try {
+            finished = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            throw e;
+        }
         if (!finished) {
             process.destroyForcibly();
             throw new IOException("git command timed out: " + String.join(" ", command));
         }
+
+        String out = await(stdout);
+        String err = await(stderr);
         if (process.exitValue() != 0) {
             throw new IOException("git command failed (" + process.exitValue() + "): "
-                    + String.join(" ", command) + "\n" + stderr);
+                    + String.join(" ", command) + "\n" + err);
         }
-        return stdout;
+        return out;
+    }
+
+    private static CompletableFuture<String> readAsync(InputStream in) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (in) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, task -> {
+            Thread t = new Thread(task, "git-output-reader");
+            t.setDaemon(true); // never keeps the JVM alive
+            t.start();
+        });
+    }
+
+    private static String await(CompletableFuture<String> future) throws IOException {
+        try {
+            return future.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof UncheckedIOException io) {
+                throw io.getCause();
+            }
+            throw e;
+        }
     }
 
     public String getCurrentBranch() throws IOException, InterruptedException {
