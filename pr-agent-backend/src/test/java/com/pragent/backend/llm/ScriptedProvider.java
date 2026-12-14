@@ -1,22 +1,26 @@
 package com.pragent.backend.llm;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 
-/** Test double: returns or throws the scripted outcomes in order and counts calls. */
-class ScriptedProvider implements LlmProvider {
+/** Test double: returns or throws the scripted outcomes in order, counts calls and records prompts. */
+public class ScriptedProvider implements LlmProvider {
 
     private final Deque<Object> outcomes = new ArrayDeque<>();
-    int generateCalls;
-    int checkCalls;
-    RuntimeException checkFailure;
+    public int generateCalls;
+    public int checkCalls;
+    public RuntimeException checkFailure;
+    public final List<String> systemPrompts = new ArrayList<>();
+    public final List<String> userPrompts = new ArrayList<>();
 
-    ScriptedProvider thenReturn(String answer) {
+    public ScriptedProvider thenReturn(String answer) {
         outcomes.add(answer);
         return this;
     }
 
-    ScriptedProvider thenThrow(RuntimeException e) {
+    public ScriptedProvider thenThrow(RuntimeException e) {
         outcomes.add(e);
         return this;
     }
@@ -24,6 +28,8 @@ class ScriptedProvider implements LlmProvider {
     @Override
     public String generate(String systemPrompt, String userPrompt) {
         generateCalls++;
+        systemPrompts.add(systemPrompt);
+        userPrompts.add(userPrompt);
         Object next = outcomes.poll();
         if (next == null) {
             throw new IllegalStateException("ScriptedProvider has no more outcomes");
