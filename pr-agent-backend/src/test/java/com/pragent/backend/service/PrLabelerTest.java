@@ -7,8 +7,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.*;
 
 class PrLabelerTest {
@@ -16,45 +16,44 @@ class PrLabelerTest {
     private final GitHubClient github = mock(GitHubClient.class);
 
     @Test
-    void createsAndAddsTheLabelOnAnUnlabeledPr() {
-        when(github.getLabelNames("o", "r", 8)).thenReturn(List.of());
-
-        new PrLabeler(github, true).applyTypeLabel("o", "r", 8, ChangeType.FEAT);
-
-        verify(github).ensureLabelExists(eq("o"), eq("r"), eq("type: feat"), anyString(), anyString());
-        verify(github).setLabels("o", "r", 8, List.of("type: feat"));
-    }
-
-    @Test
-    void swapsTheOldTypeLabelAndKeepsTheUsersOwnLabels() {
-        when(github.getLabelNames("o", "r", 8)).thenReturn(List.of("priority", "type: fix"));
-
-        new PrLabeler(github, true).applyTypeLabel("o", "r", 8, ChangeType.FEAT);
-
-        verify(github).setLabels("o", "r", 8, List.of("priority", "type: feat"));
-    }
-
-    @Test
-    void doesNothingMoreWhenTheLabelIsAlreadyRight() {
-        when(github.getLabelNames("o", "r", 8)).thenReturn(List.of("type: feat"));
-
-        new PrLabeler(github, true).applyTypeLabel("o", "r", 8, ChangeType.FEAT);
-
-        verify(github, never()).ensureLabelExists(anyString(), anyString(), anyString(), anyString(), anyString());
-        verify(github, never()).setLabels(anyString(), anyString(), anyInt(), anyList());
-    }
-
-    @Test
-    void disabledMeansNoGitHubCalls() {
-        new PrLabeler(github, false).applyTypeLabel("o", "r", 8, ChangeType.FEAT);
+    void doesNothingWhenDisabled() {
+        new PrLabeler(github, false).applyTypeLabel("o", "r", 5, ChangeType.FEAT);
 
         verifyNoInteractions(github);
     }
 
     @Test
-    void githubFailuresAreSwallowed() {
-        when(github.getLabelNames("o", "r", 8)).thenThrow(new RuntimeException("403"));
+    void makesNoWritesWhenTheLabelIsAlreadyRight() {
+        when(github.getLabelNames("o", "r", 5)).thenReturn(List.of("bug", "type: feat"));
 
-        assertDoesNotThrow(() -> new PrLabeler(github, true).applyTypeLabel("o", "r", 8, ChangeType.FEAT));
+        new PrLabeler(github, true).applyTypeLabel("o", "r", 5, ChangeType.FEAT);
+
+        verify(github, never()).ensureLabelExists(any(), any(), any(), any(), any());
+        verify(github, never()).setLabels(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void swapsTheOldTypeLabelAndKeepsTheUsersLabels() {
+        when(github.getLabelNames("o", "r", 5)).thenReturn(List.of("bug", "type: fix"));
+
+        new PrLabeler(github, true).applyTypeLabel("o", "r", 5, ChangeType.FEAT);
+
+        verify(github).ensureLabelExists("o", "r", "type: feat", "a2eeef", "New functionality");
+        verify(github).setLabels("o", "r", 5, List.of("bug", "type: feat"));
+    }
+
+    @Test
+    void aFailureReadingLabelsNeverFailsTheRequest() {
+        when(github.getLabelNames("o", "r", 5)).thenThrow(new RuntimeException("boom"));
+
+        assertDoesNotThrow(() -> new PrLabeler(github, true).applyTypeLabel("o", "r", 5, ChangeType.FEAT));
+    }
+
+    @Test
+    void aFailureWritingLabelsNeverFailsTheRequest() {
+        when(github.getLabelNames("o", "r", 5)).thenReturn(List.of());
+        doThrow(new RuntimeException("boom")).when(github).setLabels(any(), any(), anyInt(), any());
+
+        assertDoesNotThrow(() -> new PrLabeler(github, true).applyTypeLabel("o", "r", 5, ChangeType.FEAT));
     }
 }
