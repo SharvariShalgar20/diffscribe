@@ -26,7 +26,7 @@ class PrDescriptionServiceTest {
     }
 
     private static PrDescriptionService service(ScriptedProvider provider) {
-        return new PrDescriptionService(provider);
+        return new PrDescriptionService(provider, new ChunkSummarizer(provider));
     }
 
     // ---- one chunk ----
