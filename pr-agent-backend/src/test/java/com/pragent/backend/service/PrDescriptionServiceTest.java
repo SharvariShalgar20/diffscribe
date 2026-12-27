@@ -5,6 +5,9 @@ import com.pragent.backend.dto.PrDescription;
 import com.pragent.backend.llm.LlmUnavailableException;
 import com.pragent.backend.llm.ScriptedProvider;
 import org.junit.jupiter.api.Test;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 
@@ -26,7 +29,7 @@ class PrDescriptionServiceTest {
     }
 
     private static PrDescriptionService service(ScriptedProvider provider) {
-        return new PrDescriptionService(provider);
+        return new PrDescriptionService(provider, new ChunkSummarizer(provider));
     }
 
     // ---- one chunk ----
@@ -194,5 +197,20 @@ class PrDescriptionServiceTest {
         PrDescription result = service(p).generate(List.of(diffFor("README.md"), diffFor("docs/guide.md")));
 
         assertEquals(ChangeType.DOCS, result.type());
+    }
+
+    @Test
+    void multiChunkDiffsUseTheInjectedSummarizer() {
+        ChunkSummarizer summarizer = mock(ChunkSummarizer.class);
+        List<String> chunks = List.of(diffFor(PLAIN_FILE), diffFor("src/main/resources/b.txt"));
+        when(summarizer.summarize(chunks)).thenReturn(List.of("sum one", "sum two"));
+        ScriptedProvider p = new ScriptedProvider().thenReturn(answer("feat", "Add x"));
+
+        PrDescription result = new PrDescriptionService(p, summarizer).generate(chunks);
+
+        verify(summarizer).summarize(chunks);
+        assertEquals(1, p.generateCalls); // only the final combine call: summarizing is not done by the service
+        assertTrue(p.userPrompts.get(0).contains("Summary of part 2:\nsum two"));
+        assertEquals("feat: add x", result.title());
     }
 }
