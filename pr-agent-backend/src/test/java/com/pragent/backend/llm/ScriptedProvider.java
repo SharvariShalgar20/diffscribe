@@ -8,6 +8,8 @@ import java.util.List;
 /** Test double: returns or throws the scripted outcomes in order, counts calls and records prompts. */
 public class ScriptedProvider implements LlmProvider {
 
+    private static final Object NULL_ANSWER = new Object();
+
     private final Deque<Object> outcomes = new ArrayDeque<>();
     public int generateCalls;
     public int checkCalls;
@@ -16,7 +18,7 @@ public class ScriptedProvider implements LlmProvider {
     public final List<String> userPrompts = new ArrayList<>();
 
     public ScriptedProvider thenReturn(String answer) {
-        outcomes.add(answer);
+        outcomes.add(answer == null ? NULL_ANSWER : answer);
         return this;
     }
 
@@ -33,6 +35,9 @@ public class ScriptedProvider implements LlmProvider {
         Object next = outcomes.poll();
         if (next == null) {
             throw new IllegalStateException("ScriptedProvider has no more outcomes");
+        }
+        if (next == NULL_ANSWER) {
+            return null;
         }
         if (next instanceof RuntimeException e) {
             throw e;
