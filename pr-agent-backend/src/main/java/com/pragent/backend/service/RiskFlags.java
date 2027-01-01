@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.pragent.backend.redaction.SecretPatterns;
 
 /**
  * Rule-based reviewer notes computed from the diff text alone. No model is
@@ -28,14 +29,6 @@ final class RiskFlags {
             "(auth(?!or)|security|login|password|credential|secret|token|permission|oauth|jwt|crypto"
                     + "|\\.pem$|\\.key$|\\.p12$|\\.jks$)");
 
-    private static final List<Pattern> SECRET_PATTERNS = List.of(
-            Pattern.compile("ghp_[A-Za-z0-9]{20,}"),
-            Pattern.compile("github_pat_[A-Za-z0-9_]{20,}"),
-            Pattern.compile("AKIA[0-9A-Z]{16}"),
-            Pattern.compile("-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"));
-
-    private static final Pattern SECRET_ASSIGNMENT = Pattern.compile(
-            "(?i)(password|passwd|secret|api[_-]?key|token)\\s*[:=]\\s*[\"'][^\"'\\s]{8,}[\"']");
 
     private RiskFlags() {}
 
@@ -144,12 +137,10 @@ final class RiskFlags {
     private static boolean addsPossibleSecret(FileDiff file) {
         boolean checkAssignments = !TypeRules.isTest(file.path());
         for (String line : file.addedLines()) {
-            for (Pattern p : SECRET_PATTERNS) {
-                if (p.matcher(line).find()) {
-                    return true;
-                }
+            if (SecretPatterns.containsKnownToken(line)) {
+                return true;
             }
-            if (checkAssignments && SECRET_ASSIGNMENT.matcher(line).find()) {
+            if (checkAssignments && SecretPatterns.containsQuotedAssignment(line)) {
                 return true;
             }
         }
